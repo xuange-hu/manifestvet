@@ -48,6 +48,22 @@ def from_apk(path: Path) -> bytes:
         return archive.read(candidates[0])
 
 
+RESOURCE_NAMES = ("resources.arsc", "base/resources.arsc")
+
+
+def resources_from_apk(path: Path) -> bytes | None:
+    """The compiled resource table inside ``path``, if any (else ``None``)."""
+    if not is_archive(path):
+        return None
+    with zipfile.ZipFile(path) as archive:
+        for name in RESOURCE_NAMES:
+            try:
+                return archive.read(name)
+            except KeyError:
+                continue
+    return None
+
+
 def iter_targets(path: Path) -> list[tuple[str, bytes]]:
     """Return ``(display_name, manifest_bytes)`` for everything under ``path``."""
     if path.is_dir():

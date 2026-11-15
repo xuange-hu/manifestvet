@@ -12,7 +12,7 @@ import argparse
 import sys
 from pathlib import Path
 
-from . import __version__, apk, axml, baseline, engine, model, render, srctext
+from . import __version__, apk, arsc, axml, baseline, engine, model, render, srctext
 from .axml import AxmlError
 from .rules import SEVERITY_ORDER
 
@@ -60,6 +60,15 @@ def _parser() -> argparse.ArgumentParser:
     attrs = sub.add_parser("attrs", help="dump every element and attribute with its byte offset")
     attrs.add_argument("path")
 
+    arsc_cmd = sub.add_parser(
+        "arsc",
+        help="read a resources.arsc (or an APK that carries one): summary, or resolve one id",
+    )
+    arsc_cmd.add_argument("path", help=".apk/.aab/.zip carrying resources.arsc, or a bare .arsc file")
+    arsc_cmd.add_argument("--id", metavar="RES_ID", default=None,
+                          help="resolve one resource id (0x7f010001 form) instead of summarising")
+    arsc_cmd.add_argument("-f", "--format", choices=["text", "json"], default="text")
+
     mcp_cmd = sub.add_parser("mcp", help="run the MCP server, or list what it exposes")
     mcp_cmd.add_argument("--check", action="store_true", help="print the tool manifest and exit")
 
@@ -87,10 +96,107 @@ def _targets(path: str) -> tuple[list[tuple[str, bytes]], int]:
     return targets, 0
 
 
+def _load_arsc(path: str) -> tuple[arsc.ResourceTable | None, int]:
+    """Load the resource table for ``path`` (archive or bare .arsc)."""
+    source = Path(path)
+    try:
+        if apk.is_archive(source):
+            blob = apk.resources_from_apk(source)
+            if blob is None:
+                print(f"manifestvet: {path}: no resources.arsc inside", file=sys.stderr)
+                return None, 2
+        else:
+            blob = source.read_bytes()
+        return arsc.parse(blob), 0
+    except (OSError, arsc.ArscError) as exc:
+        print(f"manifestvet: {exc}", file=sys.stderr)
+        return None, 2
+
+
+def _cmd_arsc(args) -> int:
+    table, problem = _load_arsc(args.path)
+    if table is None:
+        return problem
+    if args.id is not None:
+        try:
+            res_id = int(args.id, 16) if args.id.lower().startswith("0x") else int(args.id)
+        except ValueError:
+            print(f"manifestvet: bad resource id {args.id!r}", file=sys.stderr)
+            return 2
+        resolved = table.resolve(res_id)
+        if args.format == "json":
+            import json
+
+            payload = {"id": arsc.format_id(res_id), "resolved": resolved is not None}
+            if resolved is not None:
+                payload.update(
+                    ref=resolved.ref,
+                    value=resolved.value,
+                    type_name=resolved.type_name,
+                    key=resolved.key,
+                    offset=resolved.offset,
+                    offset_hex=f"0x{resolved.offset:x}",
+                    via=[arsc.format_id(v) for v in resolved.via],
+                )
+            print(json.dumps(payload, indent=2, ensure_ascii=False))
+        elif resolved is None:
+            print(f"{arsc.format_id(res_id)}: no entry in this table")
+        else:
+            chain = " -> ".join([*(arsc.format_id(v) for v in resolved.via), arsc.format_id(res_id)])
+            print(f'{arsc.format_id(res_id)} -> {resolved.value!r}')
+            print(f"  name:   {resolved.ref}  (type {resolved.type_name}, key {resolved.key})")
+            print(f"  entry:  offset 0x{resolved.offset:x} in resources.arsc")
+            if resolved.via:
+                print(f"  chain:  {chain}")
+        return 0
+    if args.format == "json":
+        import json
+
+        print(json.dumps(
+            {
+                "entry_count": table.entry_count,
+                "packages": [
+                    {
+                        "id": f"0x{pkg.id:02x}",
+                        "name": pkg.name,
+                        "types": [
+                            {"type_id": type_id, "name": pkg.type_names[type_id - 1]
+                             if 0 < type_id <= len(pkg.type_names) else "unknown",
+                             "entries": len(bucket)}
+                            for type_id, bucket in sorted(pkg.entries.items())
+                        ],
+                    }
+                    for pkg in table.packages
+                ],
+            },
+            indent=2,
+            ensure_ascii=False,
+        ))
+        return 0
+    total = table.entry_count
+    print(f"resources.arsc: {len(table.packages)} package(s), {total} entries")
+    for pkg in table.packages:
+        print(f"  package 0x{pkg.id:02x} {pkg.name or '<unnamed>'}: {len(pkg.entries)} types")
+        for type_id, bucket in sorted(pkg.entries.items()):
+            name = pkg.type_names[type_id - 1] if 0 < type_id <= len(pkg.type_names) else "unknown"
+            print(f"    {name} (type id {type_id}): {len(bucket)} entries")
+    return 0
+
+
 def _cmd_scan(args) -> int:
     targets, problem = _targets(args.path)
     if problem:
         return problem
+    resources = None
+    if apk.is_archive(Path(args.path)):
+        blob = apk.resources_from_apk(Path(args.path))
+        if blob:
+            try:
+                resources = arsc.parse(blob)
+            except arsc.ArscError as exc:
+                # A broken table must not block the manifest audit; the
+                # unresolved @0x... values simply stay unresolved.
+                print(f"manifestvet: {args.path}: resources.arsc unreadable ({exc})", file=sys.stderr)
     baseline_data = None
     accepted_total = 0
     if args.baseline:
@@ -106,7 +212,7 @@ def _cmd_scan(args) -> int:
     fresh_total = 0
     for name, data in targets:
         try:
-            app = model.load(data)
+            app = model.load(data, resources=resources)
         except AxmlError as exc:
             print(f"manifestvet: {name}: {exc}", file=sys.stderr)
             exit_code = max(exit_code, 2)
@@ -241,6 +347,8 @@ def main(argv: list[str] | None = None) -> int:
         return _cmd_rules(args)
     if args.command == "attrs":
         return _cmd_attrs(args)
+    if args.command == "arsc":
+        return _cmd_arsc(args)
     if args.command == "mcp":
         return _cmd_mcp(args)
     parser.print_help()  # pragma: no cover

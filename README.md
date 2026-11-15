@@ -1,7 +1,7 @@
 # manifestvet
 
 [![CI](https://github.com/xuange-hu/manifestvet/actions/workflows/ci.yml/badge.svg)](https://github.com/xuange-hu/manifestvet/actions/workflows/ci.yml)
-![tests-315%20passing](https://img.shields.io/badge/tests-315%20passing-brightgreen)
+![tests-345%20passing](https://img.shields.io/badge/tests-345%20passing-brightgreen)
 ![dependencies-0](https://img.shields.io/badge/dependencies-0-blue)
 ![rules-40](https://img.shields.io/badge/rules-40-informational)
 ![mcp-7%20tools](https://img.shields.io/badge/mcp-7%20tools-blueviolet)
@@ -75,6 +75,18 @@ The baseline file is diff-friendly JSON keyed by `(rule, where, message)` — de
 not line or offset, which move on every recompile. Targets are keyed relative to the
 scan root, so the file survives a different checkout path. Commit it next to your CI
 workflow.
+
+### resources.arsc: resolve `@0x...` values to real strings
+
+An APK keeps `android:label="@string/app_name"` as a numeric reference. When the
+APK carries `resources.arsc`, `scan` resolves those references (through chains)
+to their literal values before the rules run, so findings name things instead of
+ids. The table is readable on its own too:
+
+```bash
+manifestvet arsc app-release.apk                 # package / type / entry counts
+manifestvet arsc app-release.apk --id 0x7f010001 # one id -> value, name, entry offset
+```
 
 Python 3.10+. Zero runtime dependencies. The `mcp` extra is the only optional one.
 
@@ -176,8 +188,9 @@ Seven tools, for Claude Code / Cursor / Cline:
   reported, because the finding is about reachability, not about whether the code is careful.
 - `android:protectionLevel` is decoded from the bitmask; app-defined permission *groups* are
   not modelled.
-- Resources referenced as `@0x7f...` are reported by id — resolving them needs
-  `resources.arsc`, which is out of scope for a manifest auditor.
+- Resource *references* are resolved when the APK carries `resources.arsc`; bag values
+  (styles, arrays) are recorded but not decoded, and config qualifiers only pick the
+  default-locale winner instead of ranking every configuration.
 - AAB input reads `base/manifest/AndroidManifest.xml`; feature-module manifests are audited
   when you point the tool at the source tree instead.
 

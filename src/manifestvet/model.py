@@ -10,9 +10,9 @@ with the reason written down next to it.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 
-from . import axml, srctext
+from . import arsc, axml, srctext
 from .attrnames import ANDROID_NS
 from .axml import AxmlError, Document, Element
 
@@ -423,14 +423,40 @@ def _paths(element: Element, tag: str) -> list[PathPermission]:
     return out
 
 
-def load(data: bytes) -> App:
-    """Parse either a compiled (AXML) or a plain-text manifest into an :class:`App`."""
+def _apply_resources(doc: Document, resources: arsc.ResourceTable) -> None:
+    """Resolve ``@0x...`` attribute values through the resource table.
+
+    ``axml`` decodes a ``TYPE_REFERENCE`` attribute to its id string because the
+    table lives in a different file.  When the caller has that file, the id is
+    replaced with the literal it points at (following reference chains), while
+    ``Attribute.raw`` keeps the original compiled bytes as evidence.
+    """
+    for element in doc.walk():
+        for index, attr in enumerate(element.attributes):
+            res_id = arsc.parse_ref(attr.value)
+            if res_id is None:
+                continue
+            resolved = resources.resolve(res_id)
+            if resolved is not None and resolved.value is not None:
+                # Attribute is frozen (it is evidence); swap in a resolved copy.
+                element.attributes[index] = replace(attr, value=resolved.value)
+
+
+def load(data: bytes, resources: arsc.ResourceTable | None = None) -> App:
+    """Parse either a compiled (AXML) or a plain-text manifest into an :class:`App`.
+
+    ``resources`` is an optional parsed ``resources.arsc`` (from the same APK);
+    when given, ``@0x...`` reference attributes are resolved to real values.
+    """
     if axml.looks_like_axml(data):
         doc = axml.parse(data)
     elif srctext.is_text_manifest(data):
         doc = srctext.parse(data)
     else:
         raise AxmlError("unrecognised manifest format: neither RES_XML_TYPE nor XML text")
+
+    if resources is not None:
+        _apply_resources(doc, resources)
 
     manifest = doc.root
     if manifest.name != "manifest":

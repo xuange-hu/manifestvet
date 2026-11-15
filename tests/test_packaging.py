@@ -28,6 +28,7 @@ STDLIB = {
     "json",
     "os",
     "pathlib",
+    "re",
     "struct",
     "sys",
     "typing",

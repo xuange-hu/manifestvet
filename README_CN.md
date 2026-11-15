@@ -1,7 +1,7 @@
 # manifestvet（中文说明）
 
 [![CI](https://github.com/xuange-hu/manifestvet/actions/workflows/ci.yml/badge.svg)](https://github.com/xuange-hu/manifestvet/actions/workflows/ci.yml)
-![tests-315%20passing](https://img.shields.io/badge/tests-315%20passing-brightgreen)
+![tests-345%20passing](https://img.shields.io/badge/tests-345%20passing-brightgreen)
 ![dependencies-0](https://img.shields.io/badge/dependencies-0-blue)
 ![rules-40](https://img.shields.io/badge/rules-40-informational)
 
@@ -63,6 +63,17 @@ manifestvet scan app-release.apk --baseline .manifestvet-baseline.json
 基线文件是 diff 友好的 JSON，结论身份键为 `(rule, where, message)`——刻意不用行号和字节
 偏移（每次重新编译都会漂移）。目标按相对扫描根的路径做键，换 checkout 路径不会失效。
 和 CI workflow 一起提交即可。
+
+### resources.arsc：把 `@0x...` 还原成真实字符串
+
+APK 里的 `android:label="@string/app_name"` 编译后只是一个数字引用。只要 APK 带
+`resources.arsc`，`scan` 会在规则运行前把这些引用（含引用链）解析成字面值，结论里
+出现的是名字而不是 id。表格本身也能单独读：
+
+```bash
+manifestvet arsc app-release.apk                 # 包 / 类型 / 条目计数
+manifestvet arsc app-release.apk --id 0x7f010001 # 单个 id -> 值、名字、条目偏移
+```
 
 Python 3.10+，运行时零依赖，`mcp` 是唯一可选 extra。
 
@@ -140,7 +151,8 @@ Python 3.10+，运行时零依赖，`mcp` 是唯一可选 extra。
 - 不审 Java/Kotlin 代码：导出组件即使内部做了参数校验，仍然会被报出来 —— 这条结论说的是
   「可达」，不是「代码写得糙」。
 - `protectionLevel` 解的是位掩码，不建模自定义权限组。
-- `@0x7f...` 形式的资源按 id 输出，解析它需要 `resources.arsc`，不在清单审计的范围内。
+- 资源**引用**在 APK 带 `resources.arsc` 时会被解析；bag 值（style、array）只记录不展开，
+  配置限定符只取默认 locale 的赢家，不做全配置排序。
 - AAB 只读 `base/manifest/AndroidManifest.xml`；多 feature 模块请直接指向源码树。
 
 ## 许可
