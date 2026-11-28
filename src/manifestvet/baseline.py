@@ -10,6 +10,7 @@ committed baseline.
 from __future__ import annotations
 
 import json
+from collections import Counter
 from pathlib import Path
 
 from . import __version__
@@ -87,9 +88,14 @@ def compare(findings: list[Finding], data: dict, key: str) -> tuple[list[Finding
     same debuggable flag.
     """
     entries = data.get("targets", {}).get(key, {}).get("findings", [])
-    known = {_key(e) for e in entries if isinstance(e, dict)}
+    remaining = Counter(_key(e) for e in entries if isinstance(e, dict))
     persisted: list[Finding] = []
     new: list[Finding] = []
-    for f in findings:
-        (persisted if (f.rule, f.where, f.message) in known else new).append(f)
+    for finding in findings:
+        identity = (finding.rule, finding.where, finding.message)
+        if remaining[identity] > 0:
+            persisted.append(finding)
+            remaining[identity] -= 1
+        else:
+            new.append(finding)
     return persisted, new

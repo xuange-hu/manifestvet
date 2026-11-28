@@ -104,6 +104,21 @@ def test_compare_flags_new_findings():
     assert {f.rule for f in fresh} == {f.rule for f in report.findings}
 
 
+def test_compare_accepts_duplicate_identities_only_up_to_baseline_count():
+    report = _scan(VULNERABLE)
+    finding = report.findings[0]
+    data = {
+        "targets": {
+            "AndroidManifest.xml": {
+                "findings": [baseline._entry(finding)],
+            },
+        },
+    }
+    persisted, fresh = baseline.compare([finding, finding], data, "AndroidManifest.xml")
+    assert persisted == [finding]
+    assert fresh == [finding]
+
+
 def test_compare_unknown_target_is_all_new():
     data = baseline.build([("app.apk", _scan(VULNERABLE))])
     report = _scan(VULNERABLE, target="lib.apk")
@@ -168,6 +183,23 @@ def test_cli_save_then_scan_is_clean(tmp_path, capsys):
     assert code == 0
     out = capsys.readouterr().out
     assert "0 new" in out
+
+
+def test_cli_same_baseline_input_and_output_preserves_findings(tmp_path, capsys):
+    manifest = _write(tmp_path, "AndroidManifest.xml", VULNERABLE)
+    bl = tmp_path / "baseline.json"
+    initial = baseline.build([("AndroidManifest.xml", _scan(VULNERABLE))])
+    baseline.save(bl, initial)
+
+    code = cli.main([
+        "scan", str(manifest), "--baseline", str(bl), "--save-baseline", str(bl),
+    ])
+    assert code == 0
+    written = baseline.load(bl)
+    assert (
+        written["targets"]["AndroidManifest.xml"]["findings"]
+        == initial["targets"]["AndroidManifest.xml"]["findings"]
+    )
 
 
 def test_cli_baseline_does_not_silence_other_targets(tmp_path, capsys):

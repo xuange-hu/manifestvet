@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import sys
+from dataclasses import replace
 from pathlib import Path
 
 from . import __version__, apk, arsc, axml, baseline, engine, model, render, srctext
@@ -219,7 +220,9 @@ def _cmd_scan(args) -> int:
             continue
         report = _filter(engine.run(app, target=name), args.min_severity)
         key = baseline.storage_key(name, args.path)
-        saved_reports.append((key, report))
+        if args.save_baseline:
+            # Snapshot the findings before baseline filtering changes the report.
+            saved_reports.append((key, replace(report, findings=list(report.findings))))
         if baseline_data is not None:
             persisted, fresh = baseline.compare(report.findings, baseline_data, key)
             accepted_total += len(persisted)
