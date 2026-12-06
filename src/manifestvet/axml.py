@@ -57,6 +57,12 @@ TYPE_FLOAT = 0x04
 TYPE_INT_DEC = 0x10
 TYPE_INT_HEX = 0x11
 TYPE_INT_BOOLEAN = 0x12
+TYPE_INT_COLOR_ARGB8 = 0x1C
+TYPE_INT_COLOR_RGB8 = 0x1D
+TYPE_INT_COLOR_ARGB4 = 0x1E
+TYPE_INT_COLOR_RGB4 = 0x1F
+TYPE_DIMENSION = 0x05
+TYPE_FRACTION = 0x06
 
 _U16 = struct.Struct("<H")
 _U32 = struct.Struct("<I")
@@ -278,7 +284,45 @@ def _decode_value(data: bytes, data_type: int, data_value: int, pool: StringPool
         return f"?0x{data_value:08x}"
     if data_type == TYPE_NULL:
         return None
+    if data_type == TYPE_DIMENSION:
+        return _complex_value(data_value, _DIMENSION_UNITS, "dip")
+    if data_type == TYPE_FRACTION:
+        return _complex_value(data_value, _FRACTION_UNITS, "%")
+    if data_type in (TYPE_INT_COLOR_ARGB8, TYPE_INT_COLOR_RGB8,
+                     TYPE_INT_COLOR_ARGB4, TYPE_INT_COLOR_RGB4):
+        # Android stores colors as 0xAARRGGBB regardless of the packed width;
+        # printing hex is what aapt2 dump does and what a reviewer expects.
+        return f"#{data_value & 0xFFFFFFFF:08x}"
     return data_value
+
+
+# Radix shifts and unit tables from AOSP ResourceTypes.h. A "complex" value is
+# value = mantissa * (1 << radix) in the unit named by the low byte.
+_RADIX_SHIFT = {0: 23, 1: 16, 2: 8, 3: 0}
+_DIMENSION_UNITS = {0: "px", 1: "dip", 2: "sp", 3: "pt", 4: "in", 5: "mm"}
+_FRACTION_UNITS = {0: "%", 1: "%p"}
+# Sign-extended 24-bit mantissa.
+_COMPLEX_MANTISSA_MASK = 0x00FFFFFF
+
+
+def _complex_value(data_value: int, units: dict[int, str], default: str) -> str:
+    """Render a TYPE_DIMENSION / TYPE_FRACTION without losing it to a raw int.
+
+    Left undecoded these attributes surface as bare integers, which is how a
+    layout dimension silently becomes an unreadable number in the report.
+    """
+    mantissa = data_value & _COMPLEX_MANTISSA_MASK
+    if mantissa & 0x00800000:
+        mantissa -= 0x01000000
+    # AOSP packs radix and unit into the top byte: bits 4-7 are the radix
+    # (how many high bits of the mantissa are fractional), bits 0-3 the unit.
+    unit_index = (data_value >> 24) & 0x0F
+    radix = (data_value >> 28) & 0x0F
+    unit = units.get(unit_index, default)
+    scale = 1 << _RADIX_SHIFT.get(radix, 0)
+    value = mantissa / scale
+    text = f"{value:g}"
+    return f"{text}{unit}"
 
 
 def parse(data: bytes) -> Document:

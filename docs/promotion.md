@@ -31,7 +31,7 @@ declares (silently ignored, so the component is open while reading as guarded).
 Same rules over `.apk`, `.aab`, source-tree XML, or a directory. A test asserts the text
 and compiled paths produce identical findings, so a dev machine and CI cannot disagree.
 
-Python 3.10+, zero dependencies, SARIF output, 7 MCP tools.
+Python 3.10+, zero dependencies, SARIF output, 8 MCP tools.
 
 `uvx --from git+https://github.com/xuange-hu/manifestvet manifestvet demo` — builds three
 manifests at runtime, compiles them, and asserts all 40 rules fire.
@@ -111,7 +111,7 @@ recorded. `manifestvet attrs` dumps the whole tree with offsets so you can check
 `android.permission.INTERNET`, a guard naming a permission nobody declares, duplicate
 provider authorities, `grantUriPermissions` + `path="/"`.
 
-6/ Zero dependencies, Python 3.10+, SARIF, 7 MCP tools. Same rules for APK and source XML —
+6/ Zero dependencies, Python 3.10+, SARIF, 8 MCP tools. Same rules for APK and source XML —
 a test asserts both paths give identical findings.
 
 `uvx --from git+https://github.com/xuange-hu/manifestvet manifestvet demo`

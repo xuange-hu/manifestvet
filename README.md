@@ -1,10 +1,10 @@
 # manifestvet
 
 [![CI](https://github.com/xuange-hu/manifestvet/actions/workflows/ci.yml/badge.svg)](https://github.com/xuange-hu/manifestvet/actions/workflows/ci.yml)
-![tests-347%20passing](https://img.shields.io/badge/tests-347%20passing-brightgreen)
+![tests-354%20passing](https://img.shields.io/badge/tests-354%20passing-brightgreen)
 ![dependencies-0](https://img.shields.io/badge/dependencies-0-blue)
 ![rules-40](https://img.shields.io/badge/rules-40-informational)
-![mcp-7%20tools](https://img.shields.io/badge/mcp-7%20tools-blueviolet)
+![mcp-8%20tools](https://img.shields.io/badge/mcp-7%20tools-blueviolet)
 ![license-MIT](https://img.shields.io/badge/license-MIT-lightgrey)
 
 **Read an Android manifest the way an attacker does — with the bytes that prove each answer, and no `aapt`, no Java, no dependency to install.**
